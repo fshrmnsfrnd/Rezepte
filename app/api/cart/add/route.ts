@@ -1,24 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import jwt from "jsonwebtoken";
-
-const JWT_SECRET = process.env.JWT_SECRET || "your-secret-key-change-this";
 
 export async function POST(request: NextRequest) {
   try {
-    // Verify authentication
-    const token = request.cookies.get("auth-token")?.value;
-    if (!token) {
+    const session = await auth.api.getSession({ headers: request.headers });
+    if (!session?.user?.id) {
       return NextResponse.json(
         { error: "Nicht authentifiziert" },
         { status: 401 }
       );
     }
 
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: number };
-    const { item } = await request.json();
-
-    if (!item) {
+    const body: unknown = await request.json();
+    if (
+      typeof body !== "object" ||
+      body === null ||
+      !("value" in body) ||
+      typeof body.value !== "string" ||
+      !body.value.trim()
+    ) {
       return NextResponse.json(
         { error: "Item ist erforderlich" },
         { status: 400 }
@@ -26,8 +27,8 @@ export async function POST(request: NextRequest) {
     }
 
     await db.run(
-      "INSERT INTO User_Cart (User_ID, Item) VALUES (?, ?)",
-      [decoded.userId, item]
+      "INSERT INTO UserCart (User_ID, Value) VALUES (?, ?)",
+      [session.user.id, body.value.trim()]
     );
 
     return NextResponse.json(

@@ -96,9 +96,11 @@ await db.exec(`
     );
 
     -- User related tables (User_ID references better-auth users)
-    CREATE TABLE IF NOT EXISTS User_Cart (
+    CREATE TABLE IF NOT EXISTS UserCart (
         User_ID TEXT,
-        Item INTEGER
+        Key INTEGER PRIMARY KEY AUTOINCREMENT,
+        Value TEXT,
+        UNIQUE(User_ID, Key)
     );
 
     CREATE TABLE IF NOT EXISTS UserData (

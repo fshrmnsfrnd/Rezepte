@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ShoppingCart, Trash2 } from "lucide-react";
 import Header from "@/components/Header";
-import type { Item } from "@/app/shoppingList/page";
-import { saveUserData, getUserData } from "@/lib/utils";
+import type { Item } from "@/lib/utils";
+import { addToUserCart, deleteFromUserCart, getUserCart } from "@/lib/utils";
 
 export type RecipeIngredient = {
     name: string;
@@ -35,9 +35,7 @@ export default function RecipeDetailClient({ recipe }: Props) {
     const [shoppingList, setShoppingList] = useState<Item[]>([]);
     const [portions, setPortions] = useState<number>(1);
 
-    const DATA_KEY = "shoppingList";
-
-    const normalizeName = (name?: string) => (name ?? "").trim().toLowerCase();
+    const normalizeName = (name: string) => name.trim().toLowerCase();
 
     const parseAmount = (amount?: number | string | null) => {
         if (amount === undefined || amount === null || amount === "") return null;
@@ -54,44 +52,39 @@ export default function RecipeDetailClient({ recipe }: Props) {
             .join(" ");
     };
 
-    useEffect(() => {
-        (async () => {
-            try {
-                const raw = await getUserData(DATA_KEY);
-                setShoppingList(raw as Item[]);
-            } catch {}
-        })();
+    const refreshShoppingList = useCallback(async () => {
+        setShoppingList(await getUserCart());
     }, []);
 
-    function addToShoppingList(item: Item) {
-        if (!item?.name || item.name.trim() === "") return;
-        setShoppingList((prev) => {
-            const normalized = normalizeName(item.name);
-            if (prev.some((x) => normalizeName(x.name) === normalized)) return prev;
-            const next: Item[] = [...prev, { ...item, name: item.name.trim() }];
-            try {
-                saveUserData(DATA_KEY, JSON.stringify(next));
-            } catch (e) {}
-            return next;
+    useEffect(() => {
+        void refreshShoppingList().catch((error: unknown) => {
         });
+    }, [refreshShoppingList]);
+
+    async function addToShoppingList(value: string) {
+        const normalized = normalizeName(value);
+        if (!normalized || shoppingList.some((item) => normalizeName(item.value) === normalized)) return;
+
+        try {
+            await addToUserCart(value);
+            await refreshShoppingList();
+        } catch (error) {}
     }
 
-    function removeFromShoppingList(item: Item) {
-        if (!item?.name) return;
-        setShoppingList((prev) => {
-            const target = normalizeName(item.name);
-            const next = prev.filter((i) => normalizeName(i.name) !== target);
-            try {
-                saveUserData(DATA_KEY, JSON.stringify(next));
-            } catch (e) {}
-            return next;
-        });
+    async function removeFromShoppingList(value: string) {
+        const target = normalizeName(value);
+        const item = shoppingList.find((entry) => normalizeName(entry.value) === target);
+        if (!item) return;
+
+        try {
+            await deleteFromUserCart(item);
+            await refreshShoppingList();
+        } catch (error) {}
     }
 
-    function shoppingListHas(item: Item): boolean {
-        const target = normalizeName(item?.name);
-        if (!target) return false;
-        return shoppingList.some((i) => normalizeName(i?.name) === target);
+    function shoppingListHas(value: string): boolean {
+        const target = normalizeName(value);
+        return Boolean(target && shoppingList.some((item) => normalizeName(item.value) === target));
     }
 
     function decreasePortions() {
@@ -184,9 +177,9 @@ export default function RecipeDetailClient({ recipe }: Props) {
                                         </td>
                                         <td className="td" style={{ display: "flex", alignItems: "center" }}>
                                             <span className="ingredientName">{i.name}</span>
-                                            {shoppingListHas({ name }) ? (
+                                            {shoppingListHas(name) ? (
                                                 <button
-                                                    onClick={() => removeFromShoppingList({ name })}
+                                                    onClick={() => removeFromShoppingList(name)}
                                                     aria-label={`Remove ${i.name} from shopping list`}
                                                     style={{ marginLeft: "auto" }}
                                                 >
@@ -194,7 +187,7 @@ export default function RecipeDetailClient({ recipe }: Props) {
                                                 </button>
                                             ) : (
                                                 <button
-                                                    onClick={() => addToShoppingList({ name })}
+                                                    onClick={() => addToShoppingList(name)}
                                                     aria-label={`Add ${i.name} to shopping list`}
                                                     style={{ marginLeft: "auto" }}
                                                 >

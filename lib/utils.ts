@@ -1,65 +1,105 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
 
+export type Item = {
+    value: string,
+    key: number,
+    checked?: boolean;
+};
+
 export function cn(...inputs: ClassValue[]) {
     return twMerge(clsx(inputs))
 }
 
-export async function saveUserData(key: string, value: string) {
-    //Save to DB (API checks if Authenticated)
-    try {
-        const res = await fetch('/api/user/data', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ key: key, value: value })
-        });
+export async function saveUserData(key: string, value: string): Promise<void> {
+    const res = await fetch('/api/user/data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, value })
+    });
 
-        // If server responded non-ok (e.g. 401 when not authenticated), fallback to cookie
-        if (!res.ok) {
-            const d = new Date();
-            const days = 30;
-            d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
-            const expires = 'expires=' + d.toUTCString();
-            document.cookie = `${key}=${encodeURIComponent(value)}; ${expires}; path=/; SameSite=Lax`;
-        }
-    } catch (e) {
-        // Network or other error — fallback to cookie
-        const d = new Date();
-        const days = 30;
-        d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
-        const expires = 'expires=' + d.toUTCString();
-        document.cookie = `${key}=${encodeURIComponent(value)}; ${expires}; path=/; SameSite=Lax`;
+    if (res.status === 401) return;
+    if (!res.ok) {
+        throw new Error(`Failed to save user data: ${res.status}`);
     }
 }
 
 export async function getUserData(key: string): Promise<Array<any> | undefined> {
-    let value: Array<any> = [];
-    //Get from Cookie
-    const cookies = document.cookie ? document.cookie.split('; ') : [];
-    const found = cookies.find(c => c.startsWith(key + '='));
-    if (!found) throw new Error("Not found in cookies");
-    let raw = decodeURIComponent(found.split('=').slice(1).join('='));
-    if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-            value = parsed;
-        }
-    }
-    //Get from DB (API checks if Authenticated) — prefer DB value when present
     const res = await fetch(`/api/user/data?key=${encodeURIComponent(key)}`);
-    if (res.ok) {
-        const j = await res.json();
-        if (j && typeof j.value !== 'undefined' && j.value !== null) {
-            let parsed = j.value;
-            if (typeof parsed === 'string') {
-                try { parsed = JSON.parse(parsed); } catch (e) { }
-            }
-            if (Array.isArray(parsed)) {
-                value = parsed;
-            }
-        }
+    if (res.status === 401) return undefined;
+    if (!res.ok) {
+        throw new Error(`Failed to load user data: ${res.status}`);
     }
-    return value;
+
+    const body: unknown = await res.json();
+    if (typeof body !== "object" || body === null || !("value" in body)) {
+        throw new Error("Invalid user data response");
+    }
+
+    let value = body.value;
+    if (value === null || typeof value === "undefined") return undefined;
+    if (typeof value === "string") value = JSON.parse(value);
+    return Array.isArray(value) ? value : undefined;
+}
+
+export async function getUserCart(): Promise<Item[]> {
+    const res = await fetch(`/api/cart/fetch`);
+    if (!res.ok) {
+        throw new Error(`Failed to fetch cart: ${res.status}`);
+    }
+
+    const body: unknown = await res.json();
+    if (typeof body !== "object" || body === null || !("value" in body)) {
+        throw new Error("Invalid cart response");
+    }
+
+    const rows = body.value;
+    if (!Array.isArray(rows)) {
+        throw new Error("Invalid cart response: expected an array");
+    }
+
+    return rows.map((row: unknown): Item => {
+        if (
+            typeof row !== "object" ||
+            row === null ||
+            !("Key" in row) ||
+            !("Value" in row) ||
+            typeof row.Key !== "number" ||
+            !Number.isInteger(row.Key) ||
+            typeof row.Value !== "string"
+        ) {
+            throw new Error("Invalid cart item in response");
+        }
+
+        return { key: row.Key, value: row.Value };
+    });
+}
+
+export async function deleteFromUserCart(item: Item): Promise<void> {
+    const res = await fetch('/api/cart/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entryKey: item.key })
+    });
+
+    if (!res.ok) {
+        throw new Error(`Failed to remove item from cart: ${res.status}`);
+    }
+}
+
+export async function addToUserCart(value: string){
+    const itemValue = value.trim();
+    if (!itemValue) return;
+
+    const res = await fetch('/api/cart/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: itemValue })
+    });
+
+    if (!res.ok) {
+        throw new Error(`Failed to add item to cart: ${res.status}`);
+    }
 }
 
 export function resolveBaseURL(): string | undefined {

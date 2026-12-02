@@ -77,12 +77,12 @@ export default function CategoryList({ onFilterChange, searchTerm, clearSignal, 
     }
 
     function toggleSelection(id: number) {
-        setSelectedIds(prev => {
-            const next = new Set(prev);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
-            try { saveUserData(DATA_KEY, JSON.stringify(Array.from(next.values()))); } catch (e) { }
-            return next;
+        const next = new Set(selectedIds);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        setSelectedIds(next);
+        void saveUserData(DATA_KEY, JSON.stringify(Array.from(next))).catch((error: unknown) => {
+            setError(error instanceof Error ? error.message : String(error));
         });
     }
 
@@ -92,9 +92,9 @@ export default function CategoryList({ onFilterChange, searchTerm, clearSignal, 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedIds]);
 
-    // Restore selection from cookie after ingredients are loaded
+    // Restore saved selection after categories are loaded
     useEffect(() => {
-        if (!Array.isArray(categories) || categories.length === 0) return;
+        if (!session?.user || !Array.isArray(categories) || categories.length === 0) return;
         (async () => {
                     try {
                         let idNums: number[] | null = null;
@@ -105,9 +105,11 @@ export default function CategoryList({ onFilterChange, searchTerm, clearSignal, 
                         const availableIds = new Set(categories.map(i => i.category_ID).filter(Boolean) as number[]);
                         const restored = idNums.filter(id => availableIds.has(id));
                         if (restored.length > 0) setSelectedIds(new Set(restored));
-                    } catch {}
+                    } catch (error) {
+                        setError(error instanceof Error ? error.message : String(error));
+                    }
                 })();
-    }, [categories, session?.user.name]);
+    }, [categories, session?.user?.id]);
 
     // Clear selection when parent requests it via clearSignal
     useEffect(() => {
@@ -115,7 +117,13 @@ export default function CategoryList({ onFilterChange, searchTerm, clearSignal, 
         (async () => {
             // wipe selection
             setSelectedIds(new Set());
-            try { await saveUserData(DATA_KEY, JSON.stringify([])); } catch (e) { }
+            if (session?.user) {
+                try {
+                    await saveUserData(DATA_KEY, JSON.stringify([]));
+                } catch (error) {
+                    setError(error instanceof Error ? error.message : String(error));
+                }
+            }
             // inform parent that filter is cleared
             updateFilterFromSelection([]);
         })();
