@@ -1,0 +1,36 @@
+version: 2
+updates:
+  # npm: einmal pro Woche, kleine Updates gebündelt in einem PR,
+  # Major-Updates gebündelt in einem separaten PR
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Berlin"
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        update-types: ["minor", "patch"]
+      npm-major:
+        update-types: ["major"]
+
+  # Docker Base-Image (FROM node:xx)
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Berlin"
+
+  # GitHub Actions in .github/workflows, alles in einem PR
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+      timezone: "Europe/Berlin"
+    groups:
+      actions:
+        patterns: ["*"]
